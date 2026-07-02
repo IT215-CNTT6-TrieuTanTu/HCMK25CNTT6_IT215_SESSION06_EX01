@@ -1,97 +1,129 @@
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 from typing import Optional
 
 app = FastAPI()
 
-# Pydantic models để kiểm tra dữ liệu đầu vào
-class StudentSchema(BaseModel):
-    code: str = Field(..., min_length=1, description="Mã học viên không được rỗng")
-    name: str = Field(..., min_length=1, description="Tên không được rỗng")
-    email: str = Field(..., min_length=1, description="Email không được rỗng")
-    age: int = Field(..., gt=0, description="Tuổi phải lớn hơn 0")
-
-class UpdateStudentSchema(BaseModel):
-    code: Optional[str] = None
-    name: Optional[str] = None
-    email: Optional[str] = None
-    age: Optional[int] = Field(None, gt=0)
-
-# Dữ liệu giả lập
-students  = [
-    {"id": 1, "code": "SV001", "name": "Nguyen Van A", "email": "a@gmail.com", "age": 20},
-    {"id": 2, "code": "SV002", "name": "Tran Thi B", "email": "b@gmail.com", "age": 22},
-    {"id": 3, "code": "SV003", "name": "Le Van C", "email": "c@gmail.com", "age": 18}
+courses = [
+    {"id": 1, "code": "PY101", "name": "Python Basic", "duration": 30, "fee": 3000000},
+    {"id": 2, "code": "API101", "name": "FastAPI Basic", "duration": 24, "fee": 2500000},
+    {"id": 3, "code": "JV101", "name": "Java Basic", "duration": 40, "fee": 4000000}
 ]
 
-# 1. Lấy danh sách (có hỗ trợ tìm kiếm & lọc)
-@app.get("/students")
-def get_all_students(
-    keyword: Optional[str] = None,
-    min_age: Optional[int] = None,
-    max_age: Optional[int] = None
-):
-    filtered_list = students 
-    
-    if keyword:
-        query = keyword.lower()
-        filtered_list = [
-            student for student in filtered_list 
-            if query in student["name"].lower() or query in student["code"].lower() or query in student["email"].lower()
-        ]
-    
-    if min_age is not None:
-        filtered_list = [student for student in filtered_list if student["age"] >= min_age]
-        
-    if max_age is not None:
-        filtered_list = [student for student in filtered_list if student["age"] <= max_age]
-        
-    return filtered_list
+class Course(BaseModel):
+    code: str
+    name: str
+    duration: int
+    fee: float
 
-# 2. Lấy chi tiết
-@app.get("/students/{student_id}")
-def get_student_by_id(student_id: int):
-    for student in students :
-        if student["id"] == student_id:
-            return student
-    raise HTTPException(status_code=404, detail="Student not found")
+@app.post("/courses")
+def create_course(course: Course):
+    if course.name == "":
+        raise HTTPException(status_code=400, detail="Name cannot be empty")
+    if course.duration <= 0:
+        raise HTTPException(status_code=400, detail="Duration must be > 0")
+    if course.fee < 0:
+        raise HTTPException(status_code=400, detail="Fee must be >= 0")
 
-# 3. Thêm học viên
-@app.post("/students")
-def add_new_student(student: StudentSchema):
-    # Kiểm tra trùng code
-    if any(s["code"].lower() == student.code.lower() for s in students ):
-        raise HTTPException(status_code=422, detail="Student code already exists")
-    
-    new_id = max([s["id"] for s in students ], default=0) + 1
-    new_student = {
+    for c in courses:
+        if c["code"] == course.code:
+            raise HTTPException(status_code=400, detail="Course code already exists")
+
+    new_id = 0
+    for c in courses:
+        if c["id"] > new_id:
+            new_id = c["id"]
+    new_id = new_id + 1
+
+    new_course = {
         "id": new_id,
-        "code": student.code,
-        "name": student.name,
-        "email": student.email,
-        "age": student.age
+        "code": course.code,
+        "name": course.name,
+        "duration": course.duration,
+        "fee": course.fee
     }
-    students .append(new_student)
-    return new_student
+    courses.append(new_course)
+    
+    return new_course
 
-# 4. Cập nhật học viên
-@app.put("/students/{student_id}")
-def update_student_info(student_id: int, update: UpdateStudentSchema):
-    for student in students :
-        if student["id"] == student_id:
-            if update.code: student["code"] = update.code
-            if update.name: student["name"] = update.name
-            if update.email: student["email"] = update.email
-            if update.age: student["age"] = update.age
-            return {"message": "Cập nhật thành công", "data": student}
+@app.get("/courses")
+def get_courses(keyword: Optional[str] = None, min_fee: Optional[float] = None, max_fee: Optional[float] = None):
+    result = []
+    
+    for c in courses:
+        match = True
+        
+        if keyword is not None:
+            kw = keyword.lower()
+            name_lower = c["name"].lower()
+            code_lower = c["code"].lower()
+            if kw not in name_lower and kw not in code_lower:
+                match = False
+                
+        if min_fee is not None:
+            if c["fee"] < min_fee:
+                match = False
+                
+        if max_fee is not None:
+            if c["fee"] > max_fee:
+                match = False
+                
+        if match == True:
+            result.append(c)
             
-    raise HTTPException(status_code=404, detail="Student not found")
+    return result
 
-# 5. Xóa học viên
-@app.delete("/students/{student_id}")
-def remove_student(student_id: int):
-    for index, student in enumerate(students ):
-        if student["id"] == student_id:
-            return students .pop(index)
+@app.get("/courses/{course_id}")
+def get_course(course_id: int):
+    for c in courses:
+        if c["id"] == course_id:
+            return c
             
-    raise HTTPException(status_code=404, detail="Student not found")
+    raise HTTPException(status_code=404, detail="Course not found")
+
+@app.put("/courses/{course_id}")
+def update_course(course_id: int, course: Course):
+    if course.name == "":
+        raise HTTPException(status_code=400, detail="Name cannot be empty")
+    if course.duration <= 0:
+        raise HTTPException(status_code=400, detail="Duration must be > 0")
+    if course.fee < 0:
+        raise HTTPException(status_code=400, detail="Fee must be >= 0")
+
+    found_index = -1
+    for i in range(len(courses)):
+        if courses[i]["id"] == course_id:
+            found_index = i
+            break
+            
+    if found_index == -1:
+        raise HTTPException(status_code=404, detail="Course not found")
+
+    for c in courses:
+        if c["code"] == course.code and c["id"] != course_id:
+            raise HTTPException(status_code=400, detail="Course code already exists")
+
+    updated_course = {
+        "id": course_id,
+        "code": course.code,
+        "name": course.name,
+        "duration": course.duration,
+        "fee": course.fee
+    }
+    courses[found_index] = updated_course
+    
+    return updated_course
+
+@app.delete("/courses/{course_id}")
+def delete_course(course_id: int):
+    found_index = -1
+    for i in range(len(courses)):
+        if courses[i]["id"] == course_id:
+            found_index = i
+            break
+            
+    if found_index == -1:
+        raise HTTPException(status_code=404, detail="Course not found")
+        
+    courses.pop(found_index)
+    return {"message": "Deleted"}
